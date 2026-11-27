@@ -19,6 +19,7 @@ import '../notifications/notification_service.dart';
 import '../sse/sse_client.dart';
 import 'conversation_store.dart';
 import 'file_browsing_store.dart';
+import 'project_identity.dart';
 
 const _tag = 'Server';
 
@@ -256,6 +257,20 @@ class ServerStore extends ChangeNotifier {
   List<ProjectModel> get projects => List.unmodifiable(_projects);
   List<SessionModel> get sessions => List.unmodifiable(_sessions);
 
+  List<ProjectModel> get uniqueProjects => dedupeProjectsByIdentity(_projects);
+
+  String normalizedProjectId(String id) =>
+      normalizeProjectId(buildProjectIdentityIndex(_projects), id);
+
+  List<SessionModel> sessionsOfProject(String projectID) {
+    final idx = buildProjectIdentityIndex(_projects);
+    final target = normalizeProjectId(idx, projectID);
+    return [
+      for (final s in _sessions)
+        if (normalizeProjectId(idx, s.projectID) == target) s,
+    ];
+  }
+
   Iterable<SessionModel> sortedSessions() {
     final list = [..._sessions]..sort((a, b) => b.updated.compareTo(a.updated));
     return list;
@@ -332,11 +347,23 @@ class ServerStore extends ChangeNotifier {
   /// 退回 `_lastActivityByKey` 水位线（含已归档会话的历史最晚时间），
   /// 避免刚归档全部会话的项目瞬间沉底。
   int projectOrderKey(String projectID) {
+    final idx = buildProjectIdentityIndex(_projects);
+    final target = normalizeProjectId(idx, projectID);
     var latest = 0;
     for (final s in _sessions) {
-      if (s.projectID == projectID && s.updated > latest) latest = s.updated;
+      if (normalizeProjectId(idx, s.projectID) == target &&
+          s.updated > latest) {
+        latest = s.updated;
+      }
     }
-    return latest > 0 ? latest : (_lastActivityByKey[projectID] ?? 0);
+    if (latest > 0) return latest;
+    var watermark = 0;
+    _lastActivityByKey.forEach((key, v) {
+      if (normalizeProjectId(idx, key) == target && v > watermark) {
+        watermark = v;
+      }
+    });
+    return watermark;
   }
 
   int globalDirOrderKey(String directory) {
@@ -638,6 +665,9 @@ class ServerStore extends ChangeNotifier {
   }
 
   ProjectModel? _projectByCanonical(String canonical) {
+    final idx = buildProjectIdentityIndex(_projects);
+    final currentId = idx?.currentByPath[canonical];
+    if (currentId != null) return projectOf(currentId);
     for (final p in _projects) {
       if (p.canonical == canonical) return p;
     }
@@ -645,15 +675,17 @@ class ServerStore extends ChangeNotifier {
   }
 
   void _inferWorkspaceForNewProjects() {
+    final idx = buildProjectIdentityIndex(_projects);
     final hasWorkspaceSession = <String>{};
     for (final s in _sessions) {
-      final p = projectOf(s.projectID);
+      final pid = normalizeProjectId(idx, s.projectID);
+      final p = projectOf(pid);
       if (p == null || p.id == 'global') continue;
       if (s.directory.isNotEmpty && s.directory != p.canonical) {
-        hasWorkspaceSession.add(s.projectID);
+        hasWorkspaceSession.add(pid);
       }
     }
-    for (final p in _projects) {
+    for (final p in uniqueProjects) {
       if (p.id == 'global') continue;
       if (_workspaceEnabled.containsKey(p.id)) continue;
       _workspaceEnabled[p.id] = hasWorkspaceSession.contains(p.id);
@@ -901,7 +933,7 @@ class ServerStore extends ChangeNotifier {
 
   String worktreeDisplayOf(SessionModel s) {
     if (s.projectID == 'global') return '';
-    if (!_hasMultipleWorktrees(s.projectID)) return '';
+    if (!_hasMultipleWorktrees(normalizedProjectId(s.projectID))) return '';
     final project = projectOf(s.projectID);
     if (project != null && s.directory == project.canonical) {
       return _loc?.projectMainWorkspace ?? 'main';
@@ -910,9 +942,11 @@ class ServerStore extends ChangeNotifier {
   }
 
   bool _hasMultipleWorktrees(String projectID) {
+    final idx = buildProjectIdentityIndex(_projects);
     final dirs = <String>{};
     for (final s in _sessions) {
-      if (s.projectID == projectID && s.directory.isNotEmpty) {
+      if (normalizeProjectId(idx, s.projectID) == projectID &&
+          s.directory.isNotEmpty) {
         dirs.add(s.directory);
         if (dirs.length > 1) return true;
       }
@@ -2184,6 +2218,9 @@ class ServerStore extends ChangeNotifier {
 
   @visibleForTesting
   void upsertSessionForTesting(SessionModel s) => _upsertSession(s);
+
+  @visibleForTesting
+  void inferWorkspaceForTesting() => _inferWorkspaceForNewProjects();
 
   @visibleForTesting
   Future<void> probeBusyMessageTimesForTesting() => _probeBusyMessageTimes();

@@ -36,7 +36,8 @@ class ProjectDetailScreen extends StatelessWidget {
         // connect/error 等全局通知仍到达，流式期间会话行预览不冻结。
         listenable: Listenable.merge([serverStore, serverStore.previewVersion]),
         builder: (context, _) {
-        final project = serverStore.projectOf(projectId);
+        final pid = serverStore.normalizedProjectId(projectId);
+        final project = serverStore.projectOf(pid);
         final loc = l(context);
         if (project == null && directory == null) {
           return Scaffold(
@@ -45,11 +46,11 @@ class ProjectDetailScreen extends StatelessWidget {
           );
         }
         final sessions =
-            serverStore.sessions
+            serverStore
+                .sessionsOfProject(pid)
                 .where(
                   (s) =>
-                      s.projectID == projectId &&
-                      (directory == null || s.directory == directory),
+                      directory == null || s.directory == directory,
                 )
                 .toList()
               ..sort((a, b) => b.updated.compareTo(a.updated));

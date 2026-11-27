@@ -191,7 +191,7 @@ bool _matchesQuery(String name, String path, String query) {
 
 List<_ProjItem> _buildItems(BuildContext context, String query) {
   final items = <_ProjItem>[];
-  for (final p in serverStore.projects) {
+  for (final p in serverStore.uniqueProjects) {
     if (p.id == 'global') {
       // Expand the global project into one entry per working directory.
       final byDir = <String, List<SessionModel>>{};
@@ -222,7 +222,7 @@ List<_ProjItem> _buildItems(BuildContext context, String query) {
       continue;
     }
     if (!_matchesQuery(p.displayName, p.canonical, query)) continue;
-    final sess = serverStore.sessions.where((s) => s.projectID == p.id);
+    final sess = serverStore.sessionsOfProject(p.id);
     final worktreeDirs = serverStore.worktreeDirsOf(p.id);
     // See note above: unarchived `time.updated` max, watermark fallback.
     final last = serverStore.projectOrderKey(p.id);
