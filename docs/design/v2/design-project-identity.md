@@ -1,6 +1,6 @@
 # design-project-identity.md — 同路径多 projectID 的客户端归一化（项目身份分裂）
 
-> 日期：2026-11-27｜状态：已实现；1次评审（IR-1..IR-5，无阻塞）修复复审 ✅｜analyze 零 issue，全量 1120 测试通过
+> 日期：2026-11-27｜状态：已实现；1次评审（IR-1..IR-5，无阻塞）+ 2次独立审查（NR-1..NR-2，无阻塞）修复复审 ✅｜实机验证 OK（2026-11-27，0.10.8-155：BI平台1.0 双卡片收敛、旧行会话归并显示）｜analyze 零 issue，全量 1120 测试通过
 > 关联：桌面端同型设计 `openbuilder-desktop/docs/design/v2/design-project-identity.md`（2026-11-09，已实现）——本设计为其移动端轻量版；`ref-pseudo-project-cleanup`（桌面端运维手册，§8 项目列表过滤否决裁定）；`design-worktree-branch-sync`（worktree 库存按目录，不受 pid 分裂影响）
 > 实证背景：2026-11-27「BI平台1.0」双行（本机 15120 / v2.0.26）：目录 16:48 以非 git 状态建档（`sha1("directory:"+path)`，`vcs IS NULL`）→ 20:10 `git init` → 21:15 身份升级为 origin remote 哈希行；旧行 upsert-only 不回收。同库另有「发布管理平台」「my-tools/opencode」两组双行（§3.5 型：origin 变更）
 > 参考来源：官方 app `packages/app/src/runtime/server/runtime.tsx`（`unique` 同路径去重 + `used` 旧 id 映射，注释点名同场景 "a folder resolved before `.git` existed and again after a remote was added"）；`packages/app/src/home/sessions/records.ts`（会话归属 directory 优先）
