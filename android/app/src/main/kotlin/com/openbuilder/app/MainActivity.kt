@@ -204,7 +204,8 @@ class MainActivity : FlutterActivity() {
 
     /// Save [srcPath] into the public Download folder via MediaStore.
     /// No permission needed.
-    /// [mimeType] (optional) overrides extension-based detection.
+    /// [mimeType] (optional) explicit MIME; when it is generic the extension
+    /// wins — see [resolveMimeType].
     private fun saveToDownloads(srcPath: String, displayName: String, mimeType: String?): String {
         val src = File(srcPath)
         if (!src.exists()) throw java.io.FileNotFoundException("源文件不存在: $srcPath")
@@ -269,17 +270,31 @@ class MainActivity : FlutterActivity() {
         startActivity(intent)
     }
 
-    /// Prefer an explicit [mimeType]; else derive from the file extension;
-    /// fall back to [fallback] (default null). Returning null lets callers omit
-    /// the MIME type; MediaStore would otherwise append the MIME type's extension
-    /// to the display name (e.g. `foo.log` + `text/plain` -> `foo.log.txt`).
+    /// Resolve the MIME type used when saving/opening [displayName].
+    ///
+    /// Priority: an explicit [mimeType], unless it is generic ([GENERIC_MIMES])
+    /// and the extension maps to a trusted concrete type ([SAFE_OVERRIDE_MIMES]),
+    /// in which case the extension-derived value wins; otherwise derive from
+    /// the file extension; finally fall back to [fallback] (default null).
+    /// Returning null lets callers omit the MIME type; MediaStore would
+    /// otherwise append the MIME type's extension to the display name
+    /// (e.g. `foo.log` + `text/plain` -> `foo.log.txt`).
+    ///
+    /// The server serves every text file as `text/plain` regardless of the
+    /// real extension, so without the override MediaStore would rename
+    /// `index.html` to `index.html.txt`.
     private fun resolveMimeType(displayName: String, mimeType: String?, fallback: String? = null): String? {
-        if (!mimeType.isNullOrEmpty()) return mimeType
         val ext = displayName.substringAfterLast('.', "").lowercase()
-        if (ext.isNotEmpty()) {
-            val fromExt = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
-            if (!fromExt.isNullOrEmpty()) return fromExt
+        val fromExt = if (ext.isEmpty()) null
+        else MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)?.lowercase()
+        if (mimeType != null && mimeType.lowercase() in GENERIC_MIMES &&
+            fromExt != null && fromExt in SAFE_OVERRIDE_MIMES &&
+            !fromExt.equals(mimeType, ignoreCase = true)
+        ) {
+            return fromExt
         }
+        if (!mimeType.isNullOrEmpty()) return mimeType
+        if (!fromExt.isNullOrEmpty()) return fromExt
         return fallback
     }
 
@@ -325,5 +340,22 @@ class MainActivity : FlutterActivity() {
 
     companion object {
         private const val TAG = "OpenBuilder/FontWeight"
+
+        /// MIME types that carry no specificity beyond "some bytes" (matches
+        /// AOSP's own generic set; see [resolveMimeType]).
+        private val GENERIC_MIMES = setOf("text/plain", "application/octet-stream")
+
+        /// Extension-derived MIME types trusted to outrank a generic explicit
+        /// value: exact mappings with broadly available app handlers (csv is
+        /// kept for the exact mapping; its handler coverage is sparser).
+        /// Deliberately narrow — the framework's ext→mime map is web-oriented
+        /// and mislabels source code (`.ts` -> `video/mp2ts`) or maps to
+        /// handler-less types (`text/markdown`), so every other extension
+        /// keeps the generic value.
+        private val SAFE_OVERRIDE_MIMES = setOf(
+            "text/html", "text/csv", "text/xml",
+            "application/json", "application/xml",
+            "image/svg+xml", "application/pdf", "application/zip",
+        )
     }
 }
