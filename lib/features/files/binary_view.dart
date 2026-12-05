@@ -156,7 +156,13 @@ class _BinaryViewState extends State<BinaryView> {
       );
       if (!mounted) return;
       setState(() => _downloadedUri = uri);
-      _snack(l(context).fileDownloadSuccess);
+      showDownloadSuccessSnack(
+        ScaffoldMessenger.of(context),
+        loc: l(context),
+        uri: uri,
+        displayName: widget.filename,
+        mimeType: widget.mimeType,
+      );
     } catch (e) {
       AppLogger.I.w('BinaryView', 'saveToDownloads failed: $e');
       if (!mounted) return;
@@ -170,11 +176,11 @@ class _BinaryViewState extends State<BinaryView> {
   Future<void> _openFile() async {
     setState(() => _busy = _Action.open);
     try {
-      await filesMethodChannel.invokeMethod<void>('openFile', {
-        'uri': _downloadedUri,
-        'displayName': widget.filename,
-        'mimeType': widget.mimeType,
-      });
+      await openExportedFile(
+        uri: _downloadedUri!,
+        displayName: widget.filename,
+        mimeType: widget.mimeType,
+      );
     } catch (e) {
       AppLogger.I.w('BinaryView', 'openFile failed: $e');
       if (!mounted) return;

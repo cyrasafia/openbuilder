@@ -731,14 +731,18 @@ class _FileViewScreenState extends State<FileViewScreen> {
     _exportBusy = true;
     try {
       final file = await _materializeTextFile();
-      await saveExportToDownloads(
+      final uri = await saveExportToDownloads(
         srcPath: file.path,
         displayName: _filename,
         mimeType: _file!.mimeType,
       );
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(l(context).fileDownloadSuccess)),
+      showDownloadSuccessSnack(
+        ScaffoldMessenger.of(context),
+        loc: l(context),
+        uri: uri,
+        displayName: _filename,
+        mimeType: _file!.mimeType,
       );
     } catch (e) {
       AppLogger.I.w('FileViewScreen', 'saveToDownloads failed: $e');

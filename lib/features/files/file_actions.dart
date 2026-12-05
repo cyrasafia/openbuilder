@@ -13,6 +13,7 @@ import '../../core/net/file_downloader.dart';
 import '../../core/net/net_error.dart';
 import '../../data/api/opencode_client.dart';
 import '../../domain/models.dart';
+import '../../l10n/gen/app_localizations.dart';
 import '../../ui/l10n_ext.dart';
 
 const filesMethodChannel = MethodChannel('com.openbuilder.app/files');
@@ -80,6 +81,56 @@ Future<String?> saveExportToDownloads({
     'displayName': displayName,
     'mimeType': mimeType,
   });
+}
+
+/// Opens a file saved to Downloads via the native viewer. [uri] is the
+/// content URI returned by `saveToDownloads`.
+Future<void> openExportedFile({
+  required String uri,
+  required String displayName,
+  String? mimeType,
+}) {
+  return filesMethodChannel.invokeMethod<void>('openFile', {
+    'uri': uri,
+    'displayName': displayName,
+    'mimeType': mimeType,
+  });
+}
+
+/// Shows the save-success snackbar. With [uri] (the content URI returned by
+/// `saveToDownloads`) on Android, an Open action launches a viewer for the
+/// freshly saved file; an open failure surfaces as a follow-up snackbar.
+void showDownloadSuccessSnack(
+  ScaffoldMessengerState messenger, {
+  required AppLocalizations loc,
+  String? uri,
+  required String displayName,
+  String? mimeType,
+}) {
+  SnackBarAction? openAction;
+  if (!kIsWeb && Platform.isAndroid && uri != null) {
+    openAction = SnackBarAction(
+      label: loc.fileOpen,
+      onPressed: () async {
+        try {
+          await openExportedFile(
+            uri: uri,
+            displayName: displayName,
+            mimeType: mimeType,
+          );
+        } catch (e) {
+          messenger.showSnackBar(SnackBar(
+            content:
+                Text(loc.fileOpenFailed(friendlyMessageOrDetail(loc, e))),
+          ));
+        }
+      },
+    );
+  }
+  messenger.showSnackBar(SnackBar(
+    content: Text(loc.fileDownloadSuccess),
+    action: openAction,
+  ));
 }
 
 Future<void> shareExportFile(File file) {
@@ -208,16 +259,22 @@ class _FileExportDialogState extends State<_FileExportDialog> {
               .path;
           mimeType = s.mimeType;
         }
-        await saveExportToDownloads(
+        final uri = await saveExportToDownloads(
           srcPath: srcPath,
           displayName: widget.filename,
           mimeType: mimeType,
         );
         if (!mounted) return;
-        final msg = l(context).fileDownloadSuccess;
+        final loc = l(context);
         final messenger = ScaffoldMessenger.of(context);
         Navigator.of(context).pop();
-        messenger.showSnackBar(SnackBar(content: Text(msg)));
+        showDownloadSuccessSnack(
+          messenger,
+          loc: loc,
+          uri: uri,
+          displayName: widget.filename,
+          mimeType: mimeType,
+        );
       } else {
         final File file;
         if (disk != null) {
