@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 
 import '../domain/models.dart';
 import '../l10n/gen/app_localizations.dart';
@@ -58,9 +59,9 @@ class ProjectAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final img = _imageChild();
     final fg = colorForName(name);
     final bg = namedColor(icon?.color) ?? fg;
+    final img = _imageChild(fg, bg);
     return Container(
       width: size,
       height: size,
@@ -68,42 +69,79 @@ class ProjectAvatar extends StatelessWidget {
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(size * 0.28),
       ),
-      foregroundDecoration: img == null
-          ? BoxDecoration(
-              color: bg.withAlpha(40),
-              borderRadius: BorderRadius.circular(size * 0.28),
-              border: Border.all(color: bg.withAlpha(90), width: 1),
-            )
-          : null,
-      child: img ??
-          Center(
-            child: Text(
-              _initial(name),
-              style: TextStyle(
-                color: fg,
-                fontWeight: FontWeight.w600,
-                fontSize: size * 0.42,
-              ),
-            ),
-          ),
+      child: img ?? _monogram(fg, bg),
     );
   }
 
-  Widget? _imageChild() {
+  Widget _monogram(Color fg, Color bg) => Container(
+    foregroundDecoration: BoxDecoration(
+      color: bg.withAlpha(40),
+      borderRadius: BorderRadius.circular(size * 0.28),
+      border: Border.all(color: bg.withAlpha(90), width: 1),
+    ),
+    child: Center(
+      child: Text(
+        _initial(name),
+        style: TextStyle(
+          color: fg,
+          fontWeight: FontWeight.w600,
+          fontSize: size * 0.42,
+        ),
+      ),
+    ),
+  );
+
+  Widget? _imageChild(Color fg, Color bg) {
     final src = icon?.image;
     if (src == null || src.isEmpty) return null;
     if (src.startsWith('data:')) {
-      final idx = src.indexOf('base64,');
-      if (idx == -1) return null;
-      try {
-        final bytes = base64.decode(src.substring(idx + 7));
-        return Image.memory(bytes, fit: BoxFit.cover, gaplessPlayback: true);
-      } catch (_) {
-        return null;
+      final comma = src.indexOf(',');
+      if (comma == -1) return null;
+      final header = src.substring(0, comma).toLowerCase();
+      final isSvg = header.startsWith('data:image/svg');
+      final payload = src.substring(comma + 1);
+      if (header.contains(';base64')) {
+        try {
+          final bytes = base64.decode(payload);
+          if (isSvg) {
+            return SvgPicture.memory(
+              bytes,
+              fit: BoxFit.cover,
+              errorBuilder: (_, _, _) => _monogram(fg, bg),
+            );
+          }
+          return Image.memory(
+            bytes,
+            fit: BoxFit.cover,
+            gaplessPlayback: true,
+            errorBuilder: (_, _, _) => _monogram(fg, bg),
+          );
+        } catch (_) {
+          return null;
+        }
       }
+      if (!isSvg || payload.isEmpty) return null;
+      return SvgPicture.string(
+        payload,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => _monogram(fg, bg),
+      );
     }
     if (src.startsWith('http://') || src.startsWith('https://')) {
-      return Image.network(src, fit: BoxFit.cover, gaplessPlayback: true);
+      final path = Uri.tryParse(src)?.path.toLowerCase() ?? '';
+      if (path.endsWith('.svg')) {
+        return SvgPicture.network(
+          src,
+          fit: BoxFit.cover,
+          errorBuilder: (_, _, _) => _monogram(fg, bg),
+        );
+      }
+      return Image.network(
+        src,
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+        errorBuilder: (_, _, _) => _monogram(fg, bg),
+      );
     }
     return null;
   }
