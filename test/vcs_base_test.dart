@@ -105,7 +105,50 @@ void main() {
     expect(diffs, isEmpty);
     expect(diffQuery?['mode'], 'branch');
     expect(diffQuery?['base'], 'refs/heads/iterate');
+    expect(diffQuery?['untracked'], 'files');
     expect(diffQuery?['location[directory]'], '/wt/x');
+  });
+
+  test('diff includes untracked files on working mode', () async {
+    Map<String, dynamic>? diffQuery;
+    final adapter = _ScriptedAdapter((options) {
+      diffQuery = options.queryParameters;
+      return _json(200, {
+        'location': const {},
+        'data': [],
+      });
+    });
+    final client = OpencodeClient(Dio(BaseOptions())
+      ..httpClientAdapter = adapter
+      ..options.validateStatus = (s) => s != null && s < 500);
+
+    await client.diff('ses_1', mode: 'working');
+
+    expect(diffQuery?['mode'], 'working');
+    expect(diffQuery?['untracked'], 'files');
+  });
+
+  test('last-message diff does not send the vcs untracked query', () async {
+    final paths = <String>[];
+    final queries = <Map<String, dynamic>>[];
+    final adapter = _ScriptedAdapter((options) {
+      paths.add(options.path);
+      queries.add(options.queryParameters);
+      return _json(200, {'data': []});
+    });
+    final client = OpencodeClient(Dio(BaseOptions())
+      ..httpClientAdapter = adapter
+      ..options.validateStatus = (s) => s != null && s < 500);
+
+    await client.diff(
+      'ses_1',
+      messageID: 'msg_1',
+      mode: 'working',
+    );
+
+    expect(paths.single, '/api/session/ses_1/diff');
+    expect(queries.single['from'], 'msg_1');
+    expect(queries.single.containsKey('untracked'), isFalse);
   });
 
   test('diff omits base query when not provided', () async {

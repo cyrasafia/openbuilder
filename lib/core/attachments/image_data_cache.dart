@@ -24,6 +24,11 @@ class ImageDataCache {
     return cached;
   }
 
+  @visibleForTesting
+  void seedForTest(String url, Uint8List bytes) {
+    _cache[url] = Future.value(bytes);
+  }
+
   static Future<Uint8List?> _isolateDecode(String url) async {
     final comma = url.indexOf(',');
     if (comma < 0) return null;

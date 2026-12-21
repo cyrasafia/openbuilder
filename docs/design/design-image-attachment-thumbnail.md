@@ -304,6 +304,27 @@ CR-2 的两个顾虑已被新技术手段化解：
 - **发送时把缩略图传给服务器**：纯客户端渲染问题，不动协议。
 - **GIF 动图**：`Image.memory` 仅显示首帧，不做动图播放。
 
+## 后续修复：权威消息响应形状（2026-12-21）
+
+2.1.3 与 2.4.1 pin 的 REST user message / inbox payload 中，标准文件项是 `{data, mime, source, name}`，不是请求侧的 `{uri, name}`。`source` 为 `{type:"inline"}` 或 `{type:"uri", uri}`；`uri` 也可能是 `file://`。旧解析只读顶层 `uri`，导致历史消息与回填消息丢失 MIME、内联字节和来源 URI。
+
+修复集中在 `FileAttachment.fromJson`：
+
+- 保留顶层 `uri`、`data`、`mime`、`sourceType`、`sourceUri` 与 `name`。
+- `resolvedUri` 的优先级为：顶层 `uri` → `source.uri` → `data:$mime;base64,$data`。
+- 旧 `data:` URI 缺少 `mime` 时仍从 URI 推导；`filename` 作为 `name` 的防御性回退。
+- `ConversationStore._toDisplay` 统一使用 `f.mime` 与 `f.resolvedUri`，因此 REST、SSE/inbox 物化和缓存消息共用同一归一化结果。
+- 请求侧 `{uri, name}` 与乐观消息行为不变；请求发送结构不变。
+
+本次不把 `file://` 来源铸造成 `source.type=file` 的可点击引用。现有文件页以会话 `directory` 为基准、接收项目相对路径；直接使用 server 绝对路径会产生无效打开请求。后续若要支持，应先计算它与会话目录的相对关系，并对目录外文件设计单独的位置切换或只读入口。
+
+回归测试覆盖标准 inline 图片、`source.uri` 优先级、旧形状、inbox + 缓存往返，以及 widget 缩略图和全屏入口。跟踪记录见 [`todo-message-file-attachment-response-shape`](../todo/todo-message-file-attachment-response-shape.md)。
+
 ## 评审意见
 
-（待评审追加）
+### 2026-12-21 权威响应形状修复评审
+
+- **结论**：无阻塞，可合入。
+- **NB-1 🟡 缓存体积**：标准 inline 附件经 `resolvedUri` 重建 data URL 后，会按现有 `_messageToJson` 的 `fileUrl` 字段进入会话缓存。这是历史/回填缩略图的预期代价，不是本次回归；后续留意缓存体积与全量 `jsonEncode` 成本。
+- **NIT-1 🟢 空 `name` 回退**：`j['name']` 为空字符串时不会回退 `filename`。服务端正常不发该形状，接受不改。
+- **核对**：请求侧、`file://` 边界、缓存往返、旧 `uri:data:` 行为与乐观消息均确认无回归；评审复跑 analyze 零 issue、1131 项测试全过。

@@ -1048,22 +1048,71 @@ class FileAttachment {
   final String uri;
   final String? name;
   final String? description;
+  final String? mime;
+  final String? data;
+  final String? sourceType;
+  final String? sourceUri;
   const FileAttachment({
     required this.uri,
     this.name,
     this.description,
+    this.mime,
+    this.data,
+    this.sourceType,
+    this.sourceUri,
   });
 
-  factory FileAttachment.fromJson(Map<String, dynamic> j) => FileAttachment(
-    uri: (j['uri'] ?? '').toString(),
-    name: j['name']?.toString(),
-    description: j['description']?.toString(),
-  );
+  String get resolvedUri {
+    if (uri.isNotEmpty) return uri;
+    final su = sourceUri;
+    if (su != null && su.isNotEmpty) return su;
+    final d = data;
+    if (d == null || d.isEmpty) return '';
+    if (d.startsWith('data:')) return d;
+    final m = mime;
+    if (m == null || m.isEmpty) return '';
+    return 'data:$m;base64,$d';
+  }
+
+  factory FileAttachment.fromJson(Map<String, dynamic> j) {
+    final source = j['source'] is Map
+        ? (j['source'] as Map).cast<String, dynamic>()
+        : const <String, dynamic>{};
+    final directUri = j['uri']?.toString() ?? '';
+    final rawSourceUri = source['uri']?.toString();
+    final sourceUri =
+        rawSourceUri == null || rawSourceUri.isEmpty ? null : rawSourceUri;
+    final rawData = j['data']?.toString();
+    final data = rawData == null || rawData.isEmpty ? null : rawData;
+    var mime = j['mime']?.toString();
+    final resolved =
+        directUri.isNotEmpty ? directUri : sourceUri ?? (data ?? '');
+    if ((mime == null || mime.isEmpty) && resolved.startsWith('data:')) {
+      final seg = resolved.substring(5).split(',').first.split(';').first;
+      if (seg.isNotEmpty) mime = seg;
+    }
+    return FileAttachment(
+      uri: directUri,
+      name: (j['name'] ?? j['filename'])?.toString(),
+      description: j['description']?.toString(),
+      mime: mime,
+      data: data,
+      sourceType: source['type']?.toString(),
+      sourceUri: sourceUri,
+    );
+  }
 
   Map<String, dynamic> toJson() => {
-    'uri': uri,
+    if (uri.isNotEmpty) 'uri': uri,
     if (name != null) 'name': name,
     if (description != null) 'description': description,
+    if (mime != null) 'mime': mime,
+    if (data != null) 'data': data,
+    if (sourceType != null || sourceUri != null)
+      'source': {
+        if (sourceType != null) 'type': sourceType,
+        if (sourceUri != null) 'uri': sourceUri,
+      },
   };
 }
 

@@ -740,6 +740,7 @@ class OpencodeClient {
     final params = <String, dynamic>{
       'mode': mode ?? 'working',
       'context': context ?? kVcsDiffContext,
+      'untracked': 'files',
     };
     if (base != null && base.isNotEmpty) params['base'] = base;
     if (dir != null) params.addAll(_locationQuery(dir));

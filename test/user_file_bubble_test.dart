@@ -1,11 +1,15 @@
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:open_builder/app_state.dart';
+import 'package:open_builder/core/attachments/image_data_cache.dart';
 import 'package:open_builder/data/api/opencode_client.dart';
 import 'package:open_builder/domain/models.dart';
 import 'package:open_builder/features/conversation/conversation_screen.dart';
+import 'package:open_builder/features/files/image_view.dart';
 import 'package:open_builder/l10n/gen/app_localizations.dart';
 import 'package:open_builder/ui/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -134,6 +138,62 @@ void main() {
         closeTo(bubbleRect.center.dy, 1.0),
         reason: 'the sole file row must sit at the bubble center',
       );
+    },
+  );
+
+  testWidgets(
+    'standard inline image response renders a thumbnail and opens ImageView',
+    (tester) async {
+      const sid = 'standard-inline-image';
+      const data =
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+      const url = 'data:image/png;base64,$data';
+      ImageDataCache.instance.seedForTest(url, base64Decode(data));
+      await _pumpConversation(
+        tester,
+        sessionId: sid,
+        entries: [
+          userMsg(
+            id: 'u-standard-image',
+            text: '',
+            created: 1000,
+            files: [
+              {
+                'data': data,
+                'mime': 'image/png',
+                'source': {'type': 'inline'},
+                'name': 'pixel.png',
+              },
+            ],
+          ),
+          assistantMsg(
+            id: 'a1',
+            created: 2000,
+            content: [textPart('ok')],
+            finish: 'stop',
+          ),
+        ],
+      );
+
+      final host = find.byKey(const ValueKey('uc:u-standard-image'));
+      final image = find.descendant(of: host, matching: find.byType(Image));
+      await _settle(tester, () => image.evaluate().isNotEmpty);
+      await tester.pump();
+      expect(host, findsOneWidget);
+      expect(image, findsOneWidget);
+
+      final gestures = tester
+          .widgetList<GestureDetector>(
+            find.ancestor(of: image, matching: find.byType(GestureDetector)),
+          )
+          .where((g) => g.onTap != null)
+          .toList();
+      expect(gestures, isNotEmpty);
+      gestures.first.onTap!();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pump();
+      expect(find.byType(ImageView), findsOneWidget);
     },
   );
 }

@@ -99,19 +99,21 @@ openbuilder/
 
 DTO 来自手写的 client；`domain/` 放精简的不可变模型 + `fromDto`。
 
-### 4.1 opencode 关键数据模型（来自 spec，2.1.3 pin——2026-10-25 升，变化审计见桌面端 ref-pin-bump-2.1.3）
+### 4.1 opencode 关键数据模型（来自 spec，2.4.1 pin——2026-11-25 刷新，变化审计见桌面端 ref-pin-bump-2.4.1）
 
 ```ts
 Project   = { id, canonical, vcs?, name?, icon?{url,override,color}, commands?{start}, time:{created,updated,active,archived?}, sandboxes[] }
-Session   = { id, projectID, location:{directory}, parentID?, title?, outcome?, time{created,updated,idle?,viewed?,archived?}, agent?, model?, cost, tokens, metadata? }
+Session   = { id, projectID, location:{directory}, parentID?, title?, outcome?, time{created,updated,busy?,idle?,viewed?,archived?}, agent?, model?, cost, tokens, metadata? }
 Message   = tagged union by type: user | assistant | agent-switched | model-switched | location-switched |
             synthetic | system | skill | shell | compaction | idle
 Assistant = { id, time, agent, model, content: [text | reasoning | tool][], finish?, cost, tokens, error? }
 ToolState = { status: streaming | running | completed | error, input, content, metadata }
 Form      = { id, sessionID, title, fields[] }                    // 取代 v1 question；答复 {fieldKey: value}
 Permission= { id, sessionID, action, resources, save, metadata }  // v1 的 type/patterns 改名
-FileDiff  = { file, patch, additions, deletions, status }
+FileDiff  = { file, patch, additions, deletions, status, more? }
 ```
+
+> 2.4.1 活体 pin 规模为 146 paths / 178 operations / 542 schemas。GitHub `v2.4.1` tag 为 528 schemas；活体输出多 14 个生成期冗余副本。`time.busy`、Assistant `time.firstToken`、`files[].source` 等新增字段均为可选加法。
 
 > **Worktree 结论**：`Project.canonical` 即主 checkout 路径（v2 自愈：旧 canonical 消失后自动改写并发 `project.updated`）；`Session` 经 `location.directory` 归属。worktree 并行任务 = 切换 directory，客户端不发明新概念。
 

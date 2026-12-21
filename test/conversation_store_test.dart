@@ -65,6 +65,53 @@ void main() {
       expect(d.parts[1].filename, 'a.png');
     });
 
+    test('standard inline attachment rebuilds data url from data and mime', () {
+      final conv = _conv('s0', _fakeClient());
+      final message = userMsg(
+        id: 'm_f_inline',
+        text: '',
+        files: [
+          {
+            'data': 'AAAA',
+            'mime': 'image/png',
+            'source': {'type': 'inline'},
+            'name': 'a.png',
+          },
+        ],
+      );
+      final attachment = message.files.single;
+      final d = conv.toDisplayForTest(message)!;
+      expect(attachment.uri, isEmpty);
+      expect(attachment.data, 'AAAA');
+      expect(attachment.sourceType, 'inline');
+      expect(attachment.resolvedUri, 'data:image/png;base64,AAAA');
+      expect(d.parts[1].fileMime, 'image/png');
+      expect(d.parts[1].fileUrl, 'data:image/png;base64,AAAA');
+      expect(d.parts[1].filename, 'a.png');
+    });
+
+    test('standard source uri takes precedence over inline data', () {
+      final conv = _conv('s0', _fakeClient());
+      final d = conv.toDisplayForTest(userMsg(
+        id: 'm_f_uri',
+        text: '',
+        files: [
+          {
+            'data': 'aGVsbG8=',
+            'mime': 'text/plain',
+            'source': {
+              'type': 'uri',
+              'uri': 'file:///repo/docs/a.md',
+            },
+            'name': 'a.md',
+          },
+        ],
+      ))!;
+      expect(d.parts[1].fileMime, 'text/plain');
+      expect(d.parts[1].fileUrl, 'file:///repo/docs/a.md');
+      expect(d.parts[1].filename, 'a.md');
+    });
+
     test('http uri + no name', () {
       final conv = _conv('s0', _fakeClient());
       final d = conv.toDisplayForTest(userMsg(
@@ -732,7 +779,12 @@ void main() {
         'payload': {
           'text': 'see',
           'files': [
-            {'uri': 'data:image/png;base64,AAAA', 'name': 'a.png'},
+            {
+              'data': 'AAAA',
+              'mime': 'image/png',
+              'source': {'type': 'inline'},
+              'name': 'a.png',
+            },
           ],
         },
       });

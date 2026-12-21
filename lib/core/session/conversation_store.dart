@@ -1658,17 +1658,11 @@ class ConversationStore extends ChangeNotifier {
         ));
         var i = 0;
         for (final f in e.files) {
-          final uri = f.uri;
-          String? mime;
-          if (uri.startsWith('data:')) {
-            final seg = uri.substring(5).split(',').first.split(';').first;
-            mime = seg.isEmpty ? null : seg;
-          }
           m.parts.add(DisplayPart(
             id: '${e.id}_file_$i',
             type: 'file',
-            fileMime: mime,
-            fileUrl: uri,
+            fileMime: f.mime,
+            fileUrl: f.resolvedUri,
             filename: f.name,
           ));
           i++;

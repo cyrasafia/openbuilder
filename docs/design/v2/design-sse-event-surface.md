@@ -7,6 +7,8 @@
 > 参考：桌面端（openbuilder-desktop）`docs/design/v2/design-sse-event-surface.md`（2026-10-07，事件 × 发布者 × 客户端消费三列审计矩阵 + 三层防御收敛策略，pin v2.0.18 源码核对）；本项目 `design-v2-migration.md` §SSE 事件契约变化（GA 事件全集记录，2026-09-28）。
 >
 > **升 pin 复核（2026-10-25，pin 2.0.18 → 2.1.3）**：按 §4 流程完成复核，全量 diff 见桌面端 ref-pin-bump-2.1.3 §4。结论：§2 矩阵结论全部维持——`worktree.ready/failed` 仍定义、仍无发布者（§2.4 记载冲突的复核义务完成，桌面端裁定维持）；`session.status`/`session.idle` 仍无发布者；`file.watcher.updated` 仍无定义。净变化 = 新增 `session.archived`/`session.unarchived`（durable，官方归档链路，已于 2026-10-25 接线——`_applyArchiveFlag`/`_applyUnarchive`，见 design-archive-metadata §迁回）、移除 `session.compacted`/`question.*`/`ide.installed`（本项目 `session.compacted` 为 no-op case，成永久死分支，无害；余未消费）。
+>
+> **升 pin 复核（2026-12-21，pin 2.1.3 → 2.4.1）**：按 §4 完成移动端复核。`server_store.dart` 主 switch 与工具 switch 共 80 个不同事件名；旧 pin 已出现的事件名在 2.4.1 全部仍存在，无删除/改名。`catalog.updated`、`session.compacted`、`worktree.ready/failed` 在 2.1.3 OpenAPI 中本就无定义，维持历史兼容分支，不是本次删除。新增 `artifact.updated`、`persistent-pty.updated`、`session.step.first-token`、`experimental.mcp.event`、`experimental.job.updated`（以及不在全局联合内的 `experimental.mcp.subscription.changed`）均无专用消费场景；未知事件由 `default` 忽略，`session.step.first-token` 只经过既有的通用水位线推进，不改变专用 UI 状态。durable 归类零翻转；`session.status`/`session.idle`/`file.watcher.updated` 结论维持。无代码改动。
 
 ## 1. 背景
 
@@ -110,7 +112,7 @@
 
 ## 4. 维护实践：升 pin 审计流程
 
-本文档 §2 矩阵是本项目 v2.0.18 事件面消费基线。升 pin 三步（与桌面端同构，代码位置已映射）：
+本文档 §2 矩阵在 v2.0.18 建立；2.1.3 与 2.4.1 的后续复核见文首注记。升 pin 三步（与桌面端同构，代码位置已映射）：
 
 1. **schema 定义 diff**：`git diff <old> <new> -- packages/schema/src/*-event.ts`（ServerDefinitions 成员增删改名）——在桌面端源码仓执行，两端口径共享；
 2. **发布者核查**：候选事件在 core/server grep `bus.publish` 调用点（事件符号，非字符串）——排除「定义了没发布」「发布了收不到」（`mcp.tools.changed` 是实例）；
