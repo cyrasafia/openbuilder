@@ -303,3 +303,28 @@ features/conversation/conversation_screen.dart（改）
 | NB-3 | ✅ pattern src 段改 `[^\s)]+`；补 3 个 pattern 测试（尾随括号取净 src、相邻双图分别命中、左括号截断为固定行为）；文档措辞改为「止于首个右括号」+ 已知差异入档 | 已修 |
 | T1 | ✅ 方法拆分的字段列表改为 `path, directory, linkPath, kind` | 已修 |
 | T2 | ✅ 不处理，构造性死分支入档 | 入档 |
+
+## 2026-12-23 修订：瞬态失败固化不自愈（已实现）
+
+> 背景：luna 会话「2 号会议室预订查询」二维码 14:38 破图。App 14:38:28 首拉
+> `fs/read/feishu-auth-qr.png?location[directory]=/home/cyrasafia/luna/inbox` →
+> **502**（App 日志 + Caddy 日志双实证：query 完全正确；NAS Caddy → tailscale 上游
+> dial timeout，14:27–14:40 中继抖动，14:40:42 恢复）。判定/拆分/解码各层桌面复现
+> 全部 200，非本设计逻辑问题。
+
+- **根因**：D5 负缓存不分类失败——502（瞬态）与 404（终态）同样固化；叠加
+  `_PartWidgetCache` 按 part id+签名记忆化整个 Markdown widget（同一 State、同一
+  failed Future），失败行跨页面重进存活，网关恢复后永不自愈。
+- **修复**：
+  - `isTransientImageFetchError`：404 及其余 4xx、非 Dio 注入错误＝终态，维持负缓存
+    （死图静默，S4 语义不变）；5xx / 429 / 超时 / 连接错误等无响应态＝瞬态，fetch
+    即 evict，下次构建（重进页面）自动重拉。
+  - 失败行可点：tap → invalidate + 重建 Future，手动重试即刻生效（S54）。
+- **不做**：App 不感知网关拓扑与恢复时机（无轮询/定时重试）；解耦依赖
+  `_PartWidgetCache` 的实例记忆化行为不变。
+- **测试**：+5（isTransientImageFetchError 分类 2；recovery 组 3——502 跨代际重建
+  重拉、失败行 tap 重试、404 仍负缓存）。
+- **旁证归档**：另有三次直连 15120 的同名 404（14:45:20、14:54:17×2），未过网关、
+  非 OpenBuilder 发出（App 与 Caddy 日志均无对应记录）；dot 形态
+  `location.directory` query 对 v2.0.26 实证 404，来源疑似自带 Web UI 类客户端，
+  与本设计无关，不追。

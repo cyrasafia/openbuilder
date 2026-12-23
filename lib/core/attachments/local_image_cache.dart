@@ -5,8 +5,11 @@ import 'package:flutter/foundation.dart';
 /// Keys are `directory\x1fpath`; values are the in-flight [Future] itself so
 /// concurrent same-key callers share one request. A failed fetch resolves to
 /// null (or an error) and stays cached until natural eviction — a negative
-/// cache that keeps dead images (e.g. files the agent deleted, 404) from
-/// re-requesting within the eviction window.
+/// cache that keeps dead images (404, the agent deleted the file) from
+/// re-requesting within the eviction window. Transient failures (gateway
+/// 5xx, timeouts — the session may stream fine while the download path is
+/// down) are evicted by the caller via [invalidate] so a later rebuild
+/// retries instead of baking the failure in.
 class LocalImageCache {
   static final instance = LocalImageCache();
 
@@ -23,4 +26,6 @@ class LocalImageCache {
     if (_cache.length > maxEntries) _cache.remove(_cache.keys.first);
     return cached;
   }
+
+  void invalidate(String key) => _cache.remove(key);
 }

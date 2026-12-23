@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,6 +16,44 @@ final Uint8List svgBytes = utf8.encode(
   '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">'
   '<rect width="10" height="10"/></svg>',
 );
+
+RegExpMatch matchOf(String text) => localImagePattern.firstMatch(text)!;
+
+Future<Widget> spanHost(
+  WidgetTester tester,
+  RegExpMatch match, {
+  required String directory,
+  required void Function(String href) onOpenFile,
+  Future<Uint8List?> Function(InlineImageSpec spec)? loader,
+}) async {
+  late Widget spanned;
+  await tester.pumpWidget(
+    MaterialApp(
+      home: Scaffold(
+        body: Builder(
+          builder: (context) {
+            spanned = Text.rich(
+              TextSpan(
+                children: [
+                  buildInlineImageSpan(
+                    context,
+                    match,
+                    const TextStyle(),
+                    directory,
+                    onOpenFile: onOpenFile,
+                    loader: loader,
+                  ),
+                ],
+              ),
+            );
+            return spanned;
+          },
+        ),
+      ),
+    ),
+  );
+  return spanned;
+}
 
 void main() {
   group('textMayContainLocalImage', () {
@@ -162,45 +201,6 @@ void main() {
   });
 
   group('buildInlineImageSpan', () {
-    RegExpMatch matchOf(String text) =>
-        localImagePattern.firstMatch(text)!;
-
-    Future<Widget> spanHost(
-      WidgetTester tester,
-      RegExpMatch match, {
-      required String directory,
-      required void Function(String href) onOpenFile,
-      Future<Uint8List?> Function(InlineImageSpec spec)? loader,
-    }) async {
-      late Widget spanned;
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: Builder(
-              builder: (context) {
-                spanned = Text.rich(
-                  TextSpan(
-                    children: [
-                      buildInlineImageSpan(
-                        context,
-                        match,
-                        const TextStyle(),
-                        directory,
-                        onOpenFile: onOpenFile,
-                        loader: loader,
-                      ),
-                    ],
-                  ),
-                );
-                return spanned;
-              },
-            ),
-          ),
-        ),
-      );
-      return spanned;
-    }
-
     testWidgets('bitmap renders an Image after fetch', (tester) async {
       await spanHost(
         tester,
@@ -304,5 +304,154 @@ void main() {
         expect(hrefs, ['ob-file:////outside/x/a.pdf']);
       },
     );
+  });
+
+  group('isTransientImageFetchError', () {
+    DioException badResponse(int code) => DioException(
+          requestOptions: RequestOptions(path: '/x'),
+          type: DioExceptionType.badResponse,
+          response: Response<Uint8List?>(
+            requestOptions: RequestOptions(path: '/x'),
+            statusCode: code,
+          ),
+        );
+
+    test('gateway/server errors and transport failures are transient', () {
+      expect(isTransientImageFetchError(badResponse(502)), isTrue);
+      expect(isTransientImageFetchError(badResponse(503)), isTrue);
+      expect(isTransientImageFetchError(badResponse(429)), isTrue);
+      expect(
+        isTransientImageFetchError(
+          DioException.connectionError(
+            requestOptions: RequestOptions(path: '/x'),
+            reason: 'down',
+          ),
+        ),
+        isTrue,
+      );
+      expect(
+        isTransientImageFetchError(
+          DioException.connectionTimeout(
+            requestOptions: RequestOptions(path: '/x'),
+            timeout: const Duration(seconds: 8),
+          ),
+        ),
+        isTrue,
+      );
+    });
+
+    test('404, other 4xx and non-Dio errors are final', () {
+      expect(isTransientImageFetchError(badResponse(404)), isFalse);
+      expect(isTransientImageFetchError(badResponse(400)), isFalse);
+      expect(isTransientImageFetchError(Exception('404')), isFalse);
+    });
+  });
+
+  group('transient failure recovery', () {
+    DioException badResponse(int code) => DioException(
+          requestOptions: RequestOptions(path: '/x'),
+          type: DioExceptionType.badResponse,
+          response: Response<Uint8List?>(
+            requestOptions: RequestOptions(path: '/x'),
+            statusCode: code,
+          ),
+        );
+
+    testWidgets(
+      'a transient 502 does not stay negative across rebuilds',
+      (tester) async {
+        var calls = 0;
+        Future<void> pumpSpan(WidgetTester tester, int gen) async {
+          await tester.pumpWidget(MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => KeyedSubtree(
+                  key: ValueKey('gen-$gen'),
+                  child: Text.rich(
+                    TextSpan(
+                      children: [
+                        buildInlineImageSpan(
+                          context,
+                          matchOf('![QR](flap-rebuild.png)'),
+                          const TextStyle(),
+                          '/proj',
+                          onOpenFile: (_) {},
+                          loader: (spec) async {
+                            calls++;
+                            if (calls == 1) throw badResponse(502);
+                            return pngBytes;
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ));
+        }
+
+        await pumpSpan(tester, 1);
+        await tester.pumpAndSettle();
+        expect(find.byIcon(Icons.broken_image_outlined), findsOneWidget);
+
+        await pumpSpan(tester, 2);
+        await tester.pumpAndSettle();
+        expect(calls, 2);
+        expect(find.byType(Image), findsOneWidget);
+      },
+    );
+
+    testWidgets('failure row taps to retry (S54)', (tester) async {
+      var calls = 0;
+      await spanHost(
+        tester,
+        matchOf('![QR](flap-tap.png)'),
+        directory: '/proj',
+        onOpenFile: (_) {},
+        loader: (_) async {
+          calls++;
+          if (calls == 1) throw badResponse(502);
+          return pngBytes;
+        },
+      );
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.broken_image_outlined), findsOneWidget);
+
+      await tester.tap(find.byIcon(Icons.broken_image_outlined));
+      await tester.pumpAndSettle();
+      expect(calls, 2);
+      expect(find.byType(Image), findsOneWidget);
+      expect(find.byIcon(Icons.broken_image_outlined), findsNothing);
+    });
+
+    testWidgets('a 404 stays negative across rebuilds (S4)', (tester) async {
+      var calls = 0;
+      Future<Uint8List?> load(InlineImageSpec _) async {
+        calls++;
+        throw badResponse(404);
+      }
+
+      await spanHost(
+        tester,
+        matchOf('![QR](dead-rebuild.png)'),
+        directory: '/proj',
+        onOpenFile: (_) {},
+        loader: load,
+      );
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.broken_image_outlined), findsOneWidget);
+
+      await spanHost(
+        tester,
+        matchOf('![QR](dead-rebuild.png)'),
+        directory: '/proj',
+        onOpenFile: (_) {},
+        loader: load,
+      );
+      await tester.pumpAndSettle();
+      expect(calls, 1);
+      expect(find.byIcon(Icons.broken_image_outlined), findsOneWidget);
+    });
   });
 }

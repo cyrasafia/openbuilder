@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -35,6 +36,18 @@ final RegExp localImagePattern = RegExp(
 );
 
 final RegExp _controlChars = RegExp(r'[\u0000-\u001f\u007f]');
+
+/// 404 is final (the agent deleted the file); every other failure can heal —
+/// the download path (gateway → tailscale → server) may be down while the
+/// session itself still streams (2026-12-23: gateway 502 flapped for 13min,
+/// recovered, the baked failure row never retried). Unknown non-Dio errors
+/// count as final to keep injected loaders' failures cached.
+bool isTransientImageFetchError(Object error) {
+  if (error is! DioException) return false;
+  final code = error.response?.statusCode;
+  if (code == 404) return false;
+  return code == null || code >= 500 || code == 429;
+}
 
 enum InlineImageKind { bitmap, svg, chip }
 
@@ -180,15 +193,23 @@ class _InlineAgentImageState extends State<InlineAgentImage> {
     }
   }
 
-  Future<Uint8List?>? _start() {
+  Future<Uint8List?>? _start({bool force = false}) {
     final spec = widget.spec;
     final loader = widget.loader;
     if (spec == null || loader == null) return null;
     if (spec.kind == InlineImageKind.chip) return null;
-    return LocalImageCache.instance.fetch(
-      '${spec.directory}\x1f${spec.path}',
-      () => loader(),
-    );
+    final key = '${spec.directory}\x1f${spec.path}';
+    if (force) LocalImageCache.instance.invalidate(key);
+    return LocalImageCache.instance.fetch(key, () async {
+      try {
+        return await loader();
+      } catch (e) {
+        if (isTransientImageFetchError(e)) {
+          LocalImageCache.instance.invalidate(key);
+        }
+        rethrow;
+      }
+    });
   }
 
   @override
@@ -280,23 +301,34 @@ class _InlineAgentImageState extends State<InlineAgentImage> {
 
   Widget _failureRow(BuildContext context) {
     final color = Theme.of(context).colorScheme.outline;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.broken_image_outlined, size: 20, color: color),
-          const SizedBox(width: 6),
-          Flexible(
-            child: Text(
-              widget.displayName,
-              style: TextStyle(fontSize: 12, color: color),
-              overflow: TextOverflow.ellipsis,
+    return GestureDetector(
+      onTap: _retry,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.broken_image_outlined, size: 20, color: color),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                widget.displayName,
+                style: TextStyle(fontSize: 12, color: color),
+                overflow: TextOverflow.ellipsis,
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
+  }
+
+  void _retry() {
+    final f = _start(force: true);
+    if (f == null) return;
+    setState(() {
+      _future = f;
+    });
   }
 
   Widget _chipRow(BuildContext context) {
